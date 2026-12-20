@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.database import engine, Base
+import backend.models  # noqa: F401 - register all ORM models with Base.metadata
 from backend.api.clients import router as clients_router
 
 # Ensure tables are created if running on a new DB

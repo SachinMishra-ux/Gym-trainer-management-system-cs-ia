@@ -2,7 +2,7 @@
 
 **Project:** Gym Trainer Management System (IB CS IA)  
 **Module:** Client APIs & Streamlit Frontend UI Integration  
-**Date:** October 2, 2026  
+**Date:** December 19, 2026  
 
 ---
 
@@ -10,10 +10,11 @@
 
 This report documents the design, architecture, validation logic, and end-to-end data flow for the **Client Management Module**. This module connects a **Streamlit** multi-tab frontend interface with a **FastAPI** RESTful backend operating over an **SQLite** database (`gym_trainer.db`).
 
-The module supports three core client business workflows:
+The module supports four core client business workflows:
 1. **Fetching Client Roster (`GET /clients`)**: Displays all registered clients with optional active status filtering and real-time name searching.
 2. **Registering a Client (`POST /clients`)**: Validates input data (strict 10-digit phone validation, email format checking, non-empty name validation) and persists new client records in SQLite.
 3. **Inspecting Client Details (`GET /clients/{client_id}`)**: Fetches details for an individual client record by ID, raising HTTP 404 if the record is missing.
+4. **Viewing Client Session History (`GET /clients/{client_id}/sessions`)**: Fetches a client's complete chronological session history (scheduled, completed, cancelled, and linked compensation sessions), raising HTTP 404 if the client does not exist.
 
 ---
 
@@ -83,6 +84,25 @@ sequenceDiagram
         APIClient-->>UI: Return client detail dict
         UI-->>Trainer: Render Profile Summary Card
     end
+
+    Note over Trainer, DB: Flow 4: Client Session History (GET /clients/{client_id}/sessions)
+    Trainer->>UI: Clicks "Fetch Client Profile & History"
+    UI->>APIClient: get_client_sessions(client_id)
+    APIClient->>API: HTTP GET /clients/{client_id}/sessions
+    API->>Router: Route request to get_client_sessions endpoint
+    Router->>DB: Verify Client exists & query Session ordered by date, start_time, id
+    alt Client Not Found
+        DB-->>Router: Return None
+        Router-->>APIClient: HTTP 404 Not Found {"detail": "Client with ID #X not found."}
+        APIClient-->>UI: Raise ValueError("Client with ID #X not found.")
+        UI-->>Trainer: Render Error Banner
+    else Client Found
+        DB-->>Router: Return chronological list of Session ORM instances
+        Router->>Schema: Serialize using SessionResponse
+        Router-->>APIClient: HTTP 200 OK [SessionResponse list]
+        APIClient-->>UI: Return list of session dicts
+        UI-->>Trainer: Render Session Metrics & Chronological History Table
+    end
 ```
 
 ---
@@ -93,11 +113,13 @@ sequenceDiagram
 |-----------|-----------|---------------------------------------|
 | `backend/database.py` | Database Engine | Configured SQLAlchemy SQLite engine, session factory (`SessionLocal`), and FastAPI `get_db()` yield dependency. |
 | `backend/models/client.py` | ORM Model | Defined `Client` SQLAlchemy model mapped to `clients` table columns (`id`, `name`, `phone`, `email`, `active`, `created_at`, `updated_at`). |
+| `backend/models/session.py` | ORM Model | Defined `Session` SQLAlchemy model mapped to `sessions` table columns (`id`, `client_id`, `date`, `start_time`, `gym_location`, `body_part`, `status`, `original_session_id`, `notes`, `created_at`, `updated_at`). |
 | `backend/schemas/client.py` | Pydantic Schemas | Implemented `ClientBase`, `ClientCreate`, and `ClientResponse` Pydantic v2 schemas with strict field validators. |
-| `backend/api/clients.py` | API Router | Implemented `GET /clients` (with `?active_only` filtering), `GET /clients/{client_id}` (single client lookup / 404 handling), and `POST /clients` with `try...except db.rollback()` error safety. |
-| `backend/main.py` | FastAPI Application | Configured FastAPI app, CORS middleware, and `/health` health-check endpoint. |
-| `frontend/api_client.py` | HTTP Helper | Implemented `check_health()`, `get_clients()`, `get_client()`, and `create_client()` functions using `requests` with clean error detail parsing. |
-| `frontend/app.py` | Streamlit UI | Primary multi-tab UI page containing health status badge, client roster table, search filter, metric cards, registration form, and Client Details profile lookup card (Tab 3). |
+| `backend/schemas/session.py` | Pydantic Schemas | Implemented `SessionBase` and `SessionResponse` Pydantic v2 schemas for session history serialization. |
+| `backend/api/clients.py` | API Router | Implemented `GET /clients` (with `?active_only` filtering), `GET /clients/{client_id}` (single client lookup / 404 handling), `GET /clients/{client_id}/sessions` (chronological session history / 404 handling), and `POST /clients` with `try...except db.rollback()` error safety. |
+| `backend/main.py` | FastAPI Application | Configured FastAPI app, CORS middleware, model registration, and `/health` health-check endpoint. |
+| `frontend/api_client.py` | HTTP Helper | Implemented `check_health()`, `get_clients()`, `get_client()`, `get_client_sessions()`, and `create_client()` functions using `requests` with clean error detail parsing. |
+| `frontend/app.py` | Streamlit UI | Primary multi-tab UI page containing health status badge, client roster table, search filter, metric cards, registration form, and Client Profile & Chronological Session History view (Tab 3). |
 | `database/schema.sql` | SQL DDL Script | SQLite table definitions for `clients`, `sessions`, and `payments` tables with `created_at` and `updated_at` timestamps. |
 | `database/seed.sql` | SQL Seed Script | Seed data containing 20 clients, 77 workout sessions (scheduled, completed, cancelled, compensation), and 40 payment records. |
 
@@ -163,7 +185,32 @@ Response 404 Not Found:
   "detail": "Client with ID #9999 not found."
 }
 
-### 4. Create Client
+### 4. Get Client Session History
+GET /clients/1/sessions
+Response 200 OK:
+[
+  {
+    "id": 1,
+    "client_id": 1,
+    "date": "2026-08-01",
+    "start_time": "08:30",
+    "gym_location": "Metro Power Gym",
+    "body_part": "Legs & Calves",
+    "status": "completed",
+    "original_session_id": null,
+    "notes": "Great form, completed full set.",
+    "created_at": "2026-08-01T08:00:00",
+    "updated_at": "2026-08-01T08:00:00"
+  }
+]
+
+GET /clients/9999/sessions
+Response 404 Not Found:
+{
+  "detail": "Client with ID #9999 not found."
+}
+
+### 5. Create Client
 POST /clients
 Content-Type: application/json
 {

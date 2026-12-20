@@ -29,6 +29,14 @@ def get_client(client_id: int) -> Dict[str, Any]:
     response.raise_for_status()
     return response.json()
 
+def get_client_sessions(client_id: int) -> List[Dict[str, Any]]:
+    """Fetch complete chronological session history for a client from FastAPI backend."""
+    response = requests.get(f"{BACKEND_URL}/clients/{client_id}/sessions", timeout=5)
+    if response.status_code == 404:
+        raise ValueError(f"Client with ID #{client_id} not found.")
+    response.raise_for_status()
+    return response.json()
+
 def create_client(name: str, phone: Optional[str] = None, email: Optional[str] = None, active: bool = True) -> Dict[str, Any]:
     """Create a new client via FastAPI backend."""
     payload = {

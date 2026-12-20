@@ -1,7 +1,7 @@
 import re
 import streamlit as st
 import pandas as pd
-from api_client import check_health, get_clients, get_client, create_client
+from api_client import check_health, get_clients, get_client, get_client_sessions, create_client
 
 EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 PHONE_REGEX = re.compile(r"^\+?[0-9\s\-()]{7,15}$")
@@ -51,11 +51,11 @@ with col3:
 
 st.markdown("---")
 
-# Main Content Tabs: Client Directory, Add New Client, and Client Details
+# Main Content Tabs: Client Directory, Add New Client, and Client Profile & History
 tab1, tab2, tab3 = st.tabs([
     "📋 Client Directory (GET /clients)",
     "➕ Add New Client (POST /clients)",
-    "🔍 Client Details (GET /clients/{client_id})"
+    "🔍 Client Profile & History (GET /clients/{id} & /sessions)"
 ])
 
 with tab1:
@@ -149,8 +149,8 @@ with tab2:
                 st.error(f"❌ Creation Failed: {e}")
 
 with tab3:
-    st.subheader("Client Details Lookup")
-    st.write("Fetch individual client details via `GET /clients/{client_id}`.")
+    st.subheader("Client Profile & Session History")
+    st.write("Fetch individual client details (`GET /clients/{client_id}`) and full chronological session history (`GET /clients/{client_id}/sessions`).")
     
     if not health_info["healthy"]:
         st.info("Backend server is currently offline.")
@@ -167,12 +167,14 @@ with tab3:
         # Determine target ID
         target_id = client_options[selected_option] if selected_option != "-- Select Client --" else int(manual_id)
         
-        if st.button("Fetch Client Details", type="primary"):
+        if st.button("Fetch Client Profile & History", type="primary"):
             try:
                 client_detail = get_client(target_id)
-                st.success(f"Successfully retrieved Client #{client_detail['id']}!")
+                client_sessions = get_client_sessions(target_id)
+                st.success(f"Successfully retrieved Client #{client_detail['id']} and {len(client_sessions)} session(s)!")
                 
                 # Render Profile Summary Card
+                st.markdown("#### 👤 Client Profile")
                 p_col1, p_col2 = st.columns(2)
                 with p_col1:
                     st.markdown(f"**Client ID:** #{client_detail['id']}")
@@ -182,5 +184,58 @@ with tab3:
                     st.markdown(f"**Phone Number:** {client_detail.get('phone') or 'N/A'}")
                     st.markdown(f"**Email Address:** {client_detail.get('email') or 'N/A'}")
                     st.markdown(f"**Registered On:** {client_detail.get('created_at') or 'N/A'}")
+                
+                st.markdown("---")
+                st.markdown("#### 📅 Chronological Session History")
+                
+                if not client_sessions:
+                    st.info("No workout sessions recorded for this client yet.")
+                else:
+                    # Session status summary metrics
+                    completed_cnt = sum(1 for s in client_sessions if s.get("status") == "completed")
+                    scheduled_cnt = sum(1 for s in client_sessions if s.get("status") == "scheduled")
+                    cancelled_cnt = sum(1 for s in client_sessions if s.get("status") == "cancelled")
+                    comp_cnt = sum(1 for s in client_sessions if s.get("status") == "compensation")
+                    
+                    s_col1, s_col2, s_col3, s_col4 = st.columns(4)
+                    with s_col1:
+                        st.metric("Completed", completed_cnt)
+                    with s_col2:
+                        st.metric("Scheduled", scheduled_cnt)
+                    with s_col3:
+                        st.metric("Cancelled", cancelled_cnt)
+                    with s_col4:
+                        st.metric("Compensation", comp_cnt)
+                    
+                    status_badges = {
+                        "completed": "✅ Completed",
+                        "scheduled": "📅 Scheduled",
+                        "cancelled": "❌ Cancelled",
+                        "compensation": "🔄 Compensation"
+                    }
+                    
+                    sess_df = pd.DataFrame(client_sessions)
+                    sess_df["status"] = sess_df["status"].apply(lambda v: status_badges.get(v, v))
+                    sess_df["original_session_id"] = sess_df["original_session_id"].apply(
+                        lambda v: f"#{int(v)}" if pd.notna(v) else "—"
+                    )
+                    sess_df["notes"] = sess_df["notes"].fillna("")
+                    
+                    sess_df = sess_df.rename(columns={
+                        "id": "Session ID",
+                        "date": "Date",
+                        "start_time": "Time",
+                        "gym_location": "Gym Location",
+                        "body_part": "Body Part",
+                        "status": "Status",
+                        "original_session_id": "Original Session",
+                        "notes": "Notes"
+                    })
+                    
+                    st.dataframe(
+                        sess_df[["Session ID", "Date", "Time", "Gym Location", "Body Part", "Status", "Original Session", "Notes"]],
+                        width="stretch",
+                        hide_index=True
+                    )
             except Exception as err:
                 st.error(f"❌ Lookup Error: {err}")
