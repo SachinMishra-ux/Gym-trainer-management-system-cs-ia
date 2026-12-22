@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.database import engine, Base
 import backend.models  # noqa: F401 - register all ORM models with Base.metadata
 from backend.api.clients import router as clients_router
+from backend.api.sessions import router as sessions_router
 
 # Ensure tables are created if running on a new DB
 Base.metadata.create_all(bind=engine)
@@ -32,3 +33,4 @@ def health_check():
 
 # Include routers
 app.include_router(clients_router)
+app.include_router(sessions_router)

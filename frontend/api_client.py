@@ -37,6 +37,26 @@ def get_client_sessions(client_id: int) -> List[Dict[str, Any]]:
     response.raise_for_status()
     return response.json()
 
+def _extract_error_detail(response: requests.Response, fallback: str) -> str:
+    """Parse FastAPI error responses (422 list or 4xx/5xx detail string) cleanly."""
+    try:
+        error_json = response.json()
+        detail = error_json.get("detail", fallback)
+        if isinstance(detail, list):
+            messages = []
+            for err in detail:
+                msg = err.get("msg", "")
+                if "Value error, " in msg:
+                    msg = msg.replace("Value error, ", "")
+                field = err.get("loc", [])[-1] if err.get("loc") else "Field"
+                messages.append(f"{str(field).capitalize()}: {msg}")
+            return "; ".join(messages)
+        if isinstance(detail, str):
+            return detail
+        return str(detail)
+    except Exception:
+        return f"HTTP {response.status_code}: {response.text}"
+
 def create_client(name: str, phone: Optional[str] = None, email: Optional[str] = None, active: bool = True) -> Dict[str, Any]:
     """Create a new client via FastAPI backend."""
     payload = {
@@ -47,24 +67,29 @@ def create_client(name: str, phone: Optional[str] = None, email: Optional[str] =
     }
     response = requests.post(f"{BACKEND_URL}/clients", json=payload, timeout=5)
     if response.status_code != 201:
-        try:
-            error_json = response.json()
-            detail = error_json.get("detail", "Failed to create client")
-            if isinstance(detail, list):
-                messages = []
-                for err in detail:
-                    msg = err.get("msg", "")
-                    if "Value error, " in msg:
-                        msg = msg.replace("Value error, ", "")
-                    field = err.get("loc", [])[-1] if err.get("loc") else "Field"
-                    messages.append(f"{str(field).capitalize()}: {msg}")
-                raise ValueError("; ".join(messages))
-            elif isinstance(detail, str):
-                raise ValueError(detail)
-            else:
-                raise ValueError(str(detail))
-        except Exception as parse_err:
-            if isinstance(parse_err, ValueError):
-                raise parse_err
-            raise ValueError(f"HTTP {response.status_code}: {response.text}")
+        raise ValueError(_extract_error_detail(response, "Failed to create client"))
+    return response.json()
+
+def create_session(
+    client_id: int,
+    date: str,
+    start_time: str,
+    gym_location: str,
+    body_part: str,
+    status: str = "scheduled",
+    notes: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create a new workout session via FastAPI backend."""
+    payload = {
+        "client_id": client_id,
+        "date": date,
+        "start_time": start_time,
+        "gym_location": gym_location,
+        "body_part": body_part,
+        "status": status,
+        "notes": notes if notes else None,
+    }
+    response = requests.post(f"{BACKEND_URL}/sessions", json=payload, timeout=5)
+    if response.status_code != 201:
+        raise ValueError(_extract_error_detail(response, "Failed to create session"))
     return response.json()

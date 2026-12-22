@@ -1,10 +1,13 @@
 import re
+from datetime import date as dt_date, time as dt_time
 import streamlit as st
 import pandas as pd
-from api_client import check_health, get_clients, get_client, get_client_sessions, create_client
+from api_client import check_health, get_clients, get_client, get_client_sessions, create_client, create_session
 
 EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 PHONE_REGEX = re.compile(r"^\+?[0-9\s\-()]{7,15}$")
+GYM_LOCATIONS = ["Metro Power Gym", "Downtown Fitness Hub", "Gold Standard Fitness", "Olympus Athletic Club"]
+BODY_PARTS = ["Chest & Triceps", "Back & Biceps", "Legs & Calves", "Shoulders & Abs", "Full Body HIIT", "Cardio & Core"]
 
 # Streamlit Page Config
 st.set_page_config(
@@ -51,11 +54,12 @@ with col3:
 
 st.markdown("---")
 
-# Main Content Tabs: Client Directory, Add New Client, and Client Profile & History
-tab1, tab2, tab3 = st.tabs([
+# Main Content Tabs: Client Directory, Add New Client, Client Profile & History, and Schedule Session
+tab1, tab2, tab3, tab4 = st.tabs([
     "📋 Client Directory (GET /clients)",
     "➕ Add New Client (POST /clients)",
-    "🔍 Client Profile & History (GET /clients/{id} & /sessions)"
+    "🔍 Client Profile & History (GET /clients/{id} & /sessions)",
+    "📅 Schedule Session (POST /sessions)"
 ])
 
 with tab1:
@@ -239,3 +243,52 @@ with tab3:
                     )
             except Exception as err:
                 st.error(f"❌ Lookup Error: {err}")
+
+with tab4:
+    st.subheader("Schedule a Workout Session")
+    st.write("Create a new workout session record via `POST /sessions` (includes client existence check and double-booking conflict detection).")
+    
+    if not health_info["healthy"]:
+        st.info("Backend server is currently offline.")
+    elif not clients:
+        st.info("No clients available. Please register a client first before scheduling a session.")
+    else:
+        session_client_options = {f"#{c['id']} - {c['name']}": c['id'] for c in clients}
+        
+        with st.form(key="schedule_session_form", clear_on_submit=False):
+            selected_client_label = st.selectbox("Select Client *", options=list(session_client_options.keys()))
+            
+            dt_col1, dt_col2 = st.columns(2)
+            with dt_col1:
+                session_date = st.date_input("Session Date *", value=dt_date.today())
+            with dt_col2:
+                session_time = st.time_input("Start Time *", value=dt_time(10, 0), step=1800)
+            
+            loc_col1, loc_col2 = st.columns(2)
+            with loc_col1:
+                gym_location = st.selectbox("Gym Location *", options=GYM_LOCATIONS)
+            with loc_col2:
+                body_part = st.selectbox("Body Part *", options=BODY_PARTS)
+            
+            session_status = st.selectbox("Initial Status", options=["scheduled", "completed"], index=0)
+            session_notes = st.text_area("Notes (optional)", placeholder="e.g. Focus on progressive overload...")
+            
+            schedule_submit = st.form_submit_button("Schedule Session", type="primary")
+        
+        if schedule_submit:
+            try:
+                created_session = create_session(
+                    client_id=session_client_options[selected_client_label],
+                    date=session_date.strftime("%Y-%m-%d"),
+                    start_time=session_time.strftime("%H:%M"),
+                    gym_location=gym_location,
+                    body_part=body_part,
+                    status=session_status,
+                    notes=session_notes.strip() if session_notes.strip() else None,
+                )
+                st.success(
+                    f"🎉 Success! Session #{created_session['id']} scheduled for {selected_client_label} "
+                    f"on {created_session['date']} at {created_session['start_time']} ({created_session['gym_location']})."
+                )
+            except Exception as err:
+                st.error(f"❌ Could not schedule session: {err}")

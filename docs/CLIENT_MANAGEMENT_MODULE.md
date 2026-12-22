@@ -2,7 +2,7 @@
 
 **Project:** Gym Trainer Management System (IB CS IA)  
 **Module:** Client APIs & Streamlit Frontend UI Integration  
-**Date:** December 19, 2026  
+**Date:** December 22, 2026  
 
 ---
 
@@ -15,6 +15,7 @@ The module supports four core client business workflows:
 2. **Registering a Client (`POST /clients`)**: Validates input data (strict 10-digit phone validation, email format checking, non-empty name validation) and persists new client records in SQLite.
 3. **Inspecting Client Details (`GET /clients/{client_id}`)**: Fetches details for an individual client record by ID, raising HTTP 404 if the record is missing.
 4. **Viewing Client Session History (`GET /clients/{client_id}/sessions`)**: Fetches a client's complete chronological session history (scheduled, completed, cancelled, and linked compensation sessions), raising HTTP 404 if the client does not exist.
+5. **Scheduling a Workout Session (`POST /sessions`)**: Validates client existence (`404`), date/time formats (`422`), and prevents same-trainer double-booking on active slots (`409 Conflict`), persisting new sessions in SQLite.
 
 ---
 
@@ -115,11 +116,12 @@ sequenceDiagram
 | `backend/models/client.py` | ORM Model | Defined `Client` SQLAlchemy model mapped to `clients` table columns (`id`, `name`, `phone`, `email`, `active`, `created_at`, `updated_at`). |
 | `backend/models/session.py` | ORM Model | Defined `Session` SQLAlchemy model mapped to `sessions` table columns (`id`, `client_id`, `date`, `start_time`, `gym_location`, `body_part`, `status`, `original_session_id`, `notes`, `created_at`, `updated_at`). |
 | `backend/schemas/client.py` | Pydantic Schemas | Implemented `ClientBase`, `ClientCreate`, and `ClientResponse` Pydantic v2 schemas with strict field validators. |
-| `backend/schemas/session.py` | Pydantic Schemas | Implemented `SessionBase` and `SessionResponse` Pydantic v2 schemas for session history serialization. |
+| `backend/schemas/session.py` | Pydantic Schemas | Implemented `SessionBase`, `SessionCreate` (date/time/status validators), and `SessionResponse` Pydantic v2 schemas. |
 | `backend/api/clients.py` | API Router | Implemented `GET /clients` (with `?active_only` filtering), `GET /clients/{client_id}` (single client lookup / 404 handling), `GET /clients/{client_id}/sessions` (chronological session history / 404 handling), and `POST /clients` with `try...except db.rollback()` error safety. |
-| `backend/main.py` | FastAPI Application | Configured FastAPI app, CORS middleware, model registration, and `/health` health-check endpoint. |
-| `frontend/api_client.py` | HTTP Helper | Implemented `check_health()`, `get_clients()`, `get_client()`, `get_client_sessions()`, and `create_client()` functions using `requests` with clean error detail parsing. |
-| `frontend/app.py` | Streamlit UI | Primary multi-tab UI page containing health status badge, client roster table, search filter, metric cards, registration form, and Client Profile & Chronological Session History view (Tab 3). |
+| `backend/api/sessions.py` | API Router | Implemented `POST /sessions` with client existence check (`404`), same-trainer double-booking check (`409 Conflict`), and `db.rollback()` transaction safety. |
+| `backend/main.py` | FastAPI Application | Configured FastAPI app, CORS middleware, model registration, `/health` endpoint, and included `clients` and `sessions` routers. |
+| `frontend/api_client.py` | HTTP Helper | Implemented `check_health()`, `get_clients()`, `get_client()`, `get_client_sessions()`, `create_client()`, and `create_session()` functions using `requests` with clean error detail parsing. |
+| `frontend/app.py` | Streamlit UI | Primary multi-tab UI page containing health status badge, client roster table, registration form, Client Profile & Session History view (Tab 3), and Schedule Session form (Tab 4). |
 | `database/schema.sql` | SQL DDL Script | SQLite table definitions for `clients`, `sessions`, and `payments` tables with `created_at` and `updated_at` timestamps. |
 | `database/seed.sql` | SQL Seed Script | Seed data containing 20 clients, 77 workout sessions (scheduled, completed, cancelled, compensation), and 40 payment records. |
 
@@ -229,5 +231,38 @@ Response 201 Created:
   "active": true,
   "created_at": "2026-09-19T18:40:00",
   "updated_at": "2026-09-19T18:40:00"
+}
+
+### 6. Create Workout Session
+POST /sessions
+Content-Type: application/json
+{
+  "client_id": 1,
+  "date": "2026-12-25",
+  "start_time": "09:00",
+  "gym_location": "Metro Power Gym",
+  "body_part": "Chest & Triceps",
+  "status": "scheduled",
+  "notes": "Focus on progressive overload"
+}
+
+Response 201 Created:
+{
+  "id": 78,
+  "client_id": 1,
+  "date": "2026-12-25",
+  "start_time": "09:00",
+  "gym_location": "Metro Power Gym",
+  "body_part": "Chest & Triceps",
+  "status": "scheduled",
+  "original_session_id": null,
+  "notes": "Focus on progressive overload",
+  "created_at": "2026-12-22T00:35:00",
+  "updated_at": "2026-12-22T00:35:00"
+}
+
+Response 409 Conflict (double-booking):
+{
+  "detail": "Scheduling conflict: Session #78 is already booked on 2026-12-25 at 09:00 (Metro Power Gym)."
 }
 ```
