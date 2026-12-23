@@ -2,7 +2,7 @@
 
 **Project:** Gym Trainer Management System (IB CS IA)  
 **Module:** Client APIs & Streamlit Frontend UI Integration  
-**Date:** December 22, 2026  
+**Date:** December 23, 2026  
 
 ---
 
@@ -16,6 +16,7 @@ The module supports four core client business workflows:
 3. **Inspecting Client Details (`GET /clients/{client_id}`)**: Fetches details for an individual client record by ID, raising HTTP 404 if the record is missing.
 4. **Viewing Client Session History (`GET /clients/{client_id}/sessions`)**: Fetches a client's complete chronological session history (scheduled, completed, cancelled, and linked compensation sessions), raising HTTP 404 if the client does not exist.
 5. **Scheduling a Workout Session (`POST /sessions`)**: Validates client existence (`404`), date/time formats (`422`), and prevents same-trainer double-booking on active slots (`409 Conflict`), persisting new sessions in SQLite.
+6. **Completing a Workout Session (`PATCH /sessions/{session_id}/complete`)**: Transitions a `scheduled` or `compensation` session to `completed` (with optional completion notes), returning `404` if missing and `400` if already completed or cancelled.
 
 ---
 
@@ -116,12 +117,12 @@ sequenceDiagram
 | `backend/models/client.py` | ORM Model | Defined `Client` SQLAlchemy model mapped to `clients` table columns (`id`, `name`, `phone`, `email`, `active`, `created_at`, `updated_at`). |
 | `backend/models/session.py` | ORM Model | Defined `Session` SQLAlchemy model mapped to `sessions` table columns (`id`, `client_id`, `date`, `start_time`, `gym_location`, `body_part`, `status`, `original_session_id`, `notes`, `created_at`, `updated_at`). |
 | `backend/schemas/client.py` | Pydantic Schemas | Implemented `ClientBase`, `ClientCreate`, and `ClientResponse` Pydantic v2 schemas with strict field validators. |
-| `backend/schemas/session.py` | Pydantic Schemas | Implemented `SessionBase`, `SessionCreate` (date/time/status validators), and `SessionResponse` Pydantic v2 schemas. |
+| `backend/schemas/session.py` | Pydantic Schemas | Implemented `SessionBase`, `SessionCreate` (date/time/status validators), `SessionCompleteRequest`, and `SessionResponse` Pydantic v2 schemas. |
 | `backend/api/clients.py` | API Router | Implemented `GET /clients` (with `?active_only` filtering), `GET /clients/{client_id}` (single client lookup / 404 handling), `GET /clients/{client_id}/sessions` (chronological session history / 404 handling), and `POST /clients` with `try...except db.rollback()` error safety. |
-| `backend/api/sessions.py` | API Router | Implemented `POST /sessions` with client existence check (`404`), same-trainer double-booking check (`409 Conflict`), and `db.rollback()` transaction safety. |
+| `backend/api/sessions.py` | API Router | Implemented `POST /sessions` (client check `404`, conflict check `409`) and `PATCH /sessions/{session_id}/complete` (state transition check `400`/`404`) with `db.rollback()` transaction safety. |
 | `backend/main.py` | FastAPI Application | Configured FastAPI app, CORS middleware, model registration, `/health` endpoint, and included `clients` and `sessions` routers. |
-| `frontend/api_client.py` | HTTP Helper | Implemented `check_health()`, `get_clients()`, `get_client()`, `get_client_sessions()`, `create_client()`, and `create_session()` functions using `requests` with clean error detail parsing. |
-| `frontend/app.py` | Streamlit UI | Primary multi-tab UI page containing health status badge, client roster table, registration form, Client Profile & Session History view (Tab 3), and Schedule Session form (Tab 4). |
+| `frontend/api_client.py` | HTTP Helper | Implemented `check_health()`, `get_clients()`, `get_client()`, `get_client_sessions()`, `create_client()`, `create_session()`, and `complete_session()` functions using `requests`. |
+| `frontend/app.py` | Streamlit UI | Primary multi-tab UI page containing health status badge, client roster table, registration form, Client Profile & Session History with "Mark as Completed" action (Tab 3), and Schedule Session form (Tab 4). |
 | `database/schema.sql` | SQL DDL Script | SQLite table definitions for `clients`, `sessions`, and `payments` tables with `created_at` and `updated_at` timestamps. |
 | `database/seed.sql` | SQL Seed Script | Seed data containing 20 clients, 77 workout sessions (scheduled, completed, cancelled, compensation), and 40 payment records. |
 
@@ -264,5 +265,32 @@ Response 201 Created:
 Response 409 Conflict (double-booking):
 {
   "detail": "Scheduling conflict: Session #78 is already booked on 2026-12-25 at 09:00 (Metro Power Gym)."
+}
+
+### 7. Mark Session Completed
+PATCH /sessions/78/complete
+Content-Type: application/json
+{
+  "notes": "Finished all 4 sets cleanly."
+}
+
+Response 200 OK:
+{
+  "id": 78,
+  "client_id": 1,
+  "date": "2026-12-25",
+  "start_time": "09:00",
+  "gym_location": "Metro Power Gym",
+  "body_part": "Chest & Triceps",
+  "status": "completed",
+  "original_session_id": null,
+  "notes": "Finished all 4 sets cleanly.",
+  "created_at": "2026-12-22T00:35:00",
+  "updated_at": "2026-12-23T11:05:00"
+}
+
+Response 400 Bad Request (cancelled or already completed):
+{
+  "detail": "Cannot complete Session #13 because it is cancelled."
 }
 ```

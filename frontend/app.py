@@ -2,7 +2,7 @@ import re
 from datetime import date as dt_date, time as dt_time
 import streamlit as st
 import pandas as pd
-from api_client import check_health, get_clients, get_client, get_client_sessions, create_client, create_session
+from api_client import check_health, get_clients, get_client, get_client_sessions, create_client, create_session, complete_session
 
 EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$")
 PHONE_REGEX = re.compile(r"^\+?[0-9\s\-()]{7,15}$")
@@ -172,9 +172,14 @@ with tab3:
         target_id = client_options[selected_option] if selected_option != "-- Select Client --" else int(manual_id)
         
         if st.button("Fetch Client Profile & History", type="primary"):
+            st.session_state["profile_client_id"] = target_id
+            st.session_state.pop("complete_session_msg", None)
+        
+        active_profile_id = st.session_state.get("profile_client_id")
+        if active_profile_id is not None:
             try:
-                client_detail = get_client(target_id)
-                client_sessions = get_client_sessions(target_id)
+                client_detail = get_client(active_profile_id)
+                client_sessions = get_client_sessions(active_profile_id)
                 st.success(f"Successfully retrieved Client #{client_detail['id']} and {len(client_sessions)} session(s)!")
                 
                 # Render Profile Summary Card
@@ -241,6 +246,48 @@ with tab3:
                         width="stretch",
                         hide_index=True
                     )
+                    
+                    # Action: Mark a Scheduled / Compensation Session as Completed (PATCH /sessions/{id}/complete)
+                    st.markdown("---")
+                    st.markdown("#### ✅ Mark Session Completed (`PATCH /sessions/{session_id}/complete`)")
+                    
+                    completable_sessions = [
+                        s for s in client_sessions if s.get("status") in ("scheduled", "compensation")
+                    ]
+                    if not completable_sessions:
+                        st.info("No pending scheduled or compensation sessions to complete for this client.")
+                    else:
+                        session_choices = {
+                            f"#{s['id']} | {s['date']} {s['start_time']} | {s['gym_location']} ({s['body_part']}) [{s['status']}]": s["id"]
+                            for s in completable_sessions
+                        }
+                        with st.form(key="complete_session_form", clear_on_submit=True):
+                            chosen_session_label = st.selectbox(
+                                "Select Pending Session to Complete",
+                                options=list(session_choices.keys())
+                            )
+                            completion_notes = st.text_input(
+                                "Completion Notes (optional)",
+                                placeholder="e.g. Great form, increased bench weight by 5kg"
+                            )
+                            complete_btn = st.form_submit_button("Mark as Completed", type="primary")
+                        
+                        if complete_btn:
+                            try:
+                                updated_sess = complete_session(
+                                    session_id=session_choices[chosen_session_label],
+                                    notes=completion_notes.strip() if completion_notes.strip() else None,
+                                )
+                                st.session_state["complete_session_msg"] = (
+                                    f"🎉 Session #{updated_sess['id']} on {updated_sess['date']} "
+                                    f"at {updated_sess['start_time']} marked as completed!"
+                                )
+                                st.rerun()
+                            except Exception as comp_err:
+                                st.error(f"❌ Could not complete session: {comp_err}")
+                    
+                    if "complete_session_msg" in st.session_state:
+                        st.success(st.session_state.pop("complete_session_msg"))
             except Exception as err:
                 st.error(f"❌ Lookup Error: {err}")
 

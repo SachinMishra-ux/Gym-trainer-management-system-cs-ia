@@ -1,5 +1,5 @@
 from backend.schemas.client import ClientBase, ClientCreate, ClientResponse
-from backend.schemas.session import SessionBase, SessionCreate, SessionResponse
+from backend.schemas.session import SessionBase, SessionCreate, SessionCompleteRequest, SessionResponse
 
 __all__ = [
     "ClientBase",
@@ -7,5 +7,6 @@ __all__ = [
     "ClientResponse",
     "SessionBase",
     "SessionCreate",
+    "SessionCompleteRequest",
     "SessionResponse",
 ]

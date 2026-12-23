@@ -28,12 +28,12 @@ Gym-trainer-management-system-cs-ia/
 │   ├── database.py            # Database connection & SQLAlchemy setup
 │   ├── api/
 │   │   ├── clients.py         # Implemented: GET /clients, GET /clients/{id}, GET /clients/{id}/sessions, POST /clients
-│   │   ├── sessions.py        # Implemented: POST /sessions
+│   │   ├── sessions.py        # Implemented: POST /sessions, PATCH /sessions/{id}/complete
 │   │   ├── payments.py        # Payments router
 │   │   └── dashboard.py       # Dashboard router
 │   ├── schemas/
 │   │   ├── client.py          # Client Pydantic schemas (ClientCreate, ClientResponse)
-│   │   └── session.py         # Session Pydantic schemas (SessionBase, SessionCreate, SessionResponse)
+│   │   └── session.py         # Session Pydantic schemas (SessionBase, SessionCreate, SessionCompleteRequest, SessionResponse)
 │   ├── models/
 │   │   ├── client.py          # Client SQLAlchemy model
 │   │   └── session.py         # Session SQLAlchemy model
@@ -65,6 +65,7 @@ Gym-trainer-management-system-cs-ia/
 | `GET`  | `/clients/{client_id}/sessions` | Retrieve complete chronological session history for a client (returns 404 if not found) |
 | `POST` | `/clients`                      | Create a new client record                                                              |
 | `POST` | `/sessions`                     | Create a workout session (validates client, date/time, and prevents double-booking)     |
+| `PATCH` | `/sessions/{session_id}/complete` | Mark a scheduled or compensation session as completed (404 if missing, 400 if invalid)  |
 
 ---
 

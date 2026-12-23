@@ -93,3 +93,11 @@ def create_session(
     if response.status_code != 201:
         raise ValueError(_extract_error_detail(response, "Failed to create session"))
     return response.json()
+
+def complete_session(session_id: int, notes: Optional[str] = None) -> Dict[str, Any]:
+    """Mark a scheduled/compensation session as completed via FastAPI backend."""
+    payload = {"notes": notes} if notes else None
+    response = requests.patch(f"{BACKEND_URL}/sessions/{session_id}/complete", json=payload, timeout=5)
+    if response.status_code != 200:
+        raise ValueError(_extract_error_detail(response, f"Failed to complete session #{session_id}"))
+    return response.json()

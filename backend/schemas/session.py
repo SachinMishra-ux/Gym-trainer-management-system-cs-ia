@@ -70,6 +70,10 @@ class SessionCreate(BaseModel):
         return v_clean
 
 
+class SessionCompleteRequest(BaseModel):
+    notes: Optional[str] = None
+
+
 class SessionResponse(SessionBase):
     id: int
     created_at: Optional[datetime] = None
